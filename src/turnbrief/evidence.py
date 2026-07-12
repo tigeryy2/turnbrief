@@ -60,7 +60,11 @@ def _lines(output: str) -> list[str]:
 def capture_git_evidence(root: Path, max_patch_bytes: int) -> tuple[dict[str, Any], dict[str, int]]:
     inside, _ = _git(root, "rev-parse", "--is-inside-work-tree")
     if inside:
-        return {"git": False, "observation": "Project is not a Git worktree."}, {}
+        return {
+            "git": False,
+            "repository_name": root.name,
+            "observation": "Project is not a Git worktree.",
+        }, {}
 
     _, head = _git(root, "rev-parse", "HEAD")
     _, branch = _git(root, "branch", "--show-current")
@@ -106,6 +110,7 @@ def capture_git_evidence(root: Path, max_patch_bytes: int) -> tuple[dict[str, An
 
     evidence = {
         "git": True,
+        "repository_name": root.name,
         "head": head.strip(),
         "branch": branch.strip() or "(detached)",
         "status": _lines(status),

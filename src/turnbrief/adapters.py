@@ -3,7 +3,7 @@ from __future__ import annotations
 import hashlib
 import json
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, Literal
 
 
 @dataclass(frozen=True)
@@ -14,6 +14,7 @@ class HookEvent:
     source_turn_id: str
     cwd: str
     permission_mode: str
+    turn_match: Literal["exact", "latest_open"] = "exact"
     prompt: str | None = None
     assistant_message: str | None = None
     agent_id: str | None = None
@@ -27,7 +28,7 @@ class HookEvent:
 SUPPORTED_EVENTS = {"SessionStart", "UserPromptSubmit", "SubagentStop", "Stop"}
 
 
-def _fallback_turn_id(source: str, payload: dict[str, Any]) -> str:
+def _generated_turn_id(source: str, payload: dict[str, Any]) -> str:
     stable = {
         "source": source,
         "session": payload.get("session_id"),
@@ -37,7 +38,7 @@ def _fallback_turn_id(source: str, payload: dict[str, Any]) -> str:
         "timestamp": payload.get("timestamp"),
     }
     digest = hashlib.sha256(json.dumps(stable, sort_keys=True).encode()).hexdigest()[:20]
-    return f"fallback-{digest}"
+    return f"generated-{digest}"
 
 
 def normalize_hook(source: str, payload: dict[str, Any]) -> HookEvent:
@@ -52,8 +53,11 @@ def normalize_hook(source: str, payload: dict[str, Any]) -> HookEvent:
         raise ValueError("Hook payload requires session_id and cwd")
 
     turn_id = payload.get("turn_id") or payload.get("prompt_id")
+    turn_match: Literal["exact", "latest_open"] = "exact"
     if not turn_id:
-        turn_id = _fallback_turn_id(source, payload)
+        turn_id = _generated_turn_id(source, payload)
+        if event in {"Stop", "SubagentStop"}:
+            turn_match = "latest_open"
 
     return HookEvent(
         source=source,
@@ -62,6 +66,7 @@ def normalize_hook(source: str, payload: dict[str, Any]) -> HookEvent:
         source_turn_id=str(turn_id),
         cwd=cwd,
         permission_mode=str(payload.get("permission_mode") or "default"),
+        turn_match=turn_match,
         prompt=payload.get("prompt"),
         assistant_message=payload.get("last_assistant_message"),
         agent_id=payload.get("agent_id"),

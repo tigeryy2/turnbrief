@@ -58,7 +58,7 @@ def build_prompt(
     evidence: dict[str, Any],
 ) -> str:
     max_bytes = profile.max_context_bytes
-    instructions = _truncate_text(profile.prompt, max(1_024, max_bytes // 3))
+    instructions = _truncate_text(profile.report_prompt, max(1_024, max_bytes // 3))
     context = {
         "project_notes": {
             "style_notes": notes.style_notes,

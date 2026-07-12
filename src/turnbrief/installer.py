@@ -7,7 +7,7 @@ from pathlib import Path
 from typing import Any
 
 EVENTS = ("SessionStart", "UserPromptSubmit", "SubagentStop", "Stop")
-MARKER = "turnbrief hook"
+MARKER = "# turnbrief-hook-v1"
 
 
 def default_hook_path(source: str) -> Path:
@@ -39,7 +39,53 @@ def _write(path: Path, value: dict[str, Any]) -> None:
 
 
 def _command(source: str, executable: str) -> str:
-    return f"{shlex.quote(executable)} hook {source}"
+    return f"{shlex.quote(executable)} hook {source} {MARKER}"
+
+
+def is_turnbrief_handler(handler: Any) -> bool:
+    if not isinstance(handler, dict):
+        return False
+    command = str(handler.get("command", ""))
+    if MARKER in command:
+        return True
+    try:
+        arguments = shlex.split(command)
+    except ValueError:
+        return False
+    return (
+        len(arguments) >= 3
+        and Path(arguments[0]).name == "turnbrief"
+        and arguments[1] == "hook"
+        and arguments[2] in {"codex", "claude"}
+    )
+
+
+def has_turnbrief_hooks(path: Path) -> bool:
+    hooks = _read(path).get("hooks")
+    if not isinstance(hooks, dict):
+        return False
+    return any(
+        is_turnbrief_handler(handler)
+        for groups in hooks.values()
+        if isinstance(groups, list)
+        for group in groups
+        if isinstance(group, dict) and isinstance(group.get("hooks"), list)
+        for handler in group["hooks"]
+    )
+
+
+def _without_turnbrief(groups: list[Any]) -> list[Any]:
+    kept_groups = []
+    for group in groups:
+        if not isinstance(group, dict) or not isinstance(group.get("hooks"), list):
+            kept_groups.append(group)
+            continue
+        kept_handlers = [handler for handler in group["hooks"] if not is_turnbrief_handler(handler)]
+        if kept_handlers:
+            kept_group = dict(group)
+            kept_group["hooks"] = kept_handlers
+            kept_groups.append(kept_group)
+    return kept_groups
 
 
 def install_hooks(source: str, path: Path, executable: str) -> None:
@@ -52,23 +98,12 @@ def install_hooks(source: str, path: Path, executable: str) -> None:
         groups = hooks.setdefault(event, [])
         if not isinstance(groups, list):
             raise ValueError(f"hooks.{event} must be an array in {path}")
-        existing_handlers = [
-            handler
-            for group in groups
-            if isinstance(group, dict)
-            for handler in group.get("hooks", [])
-            if isinstance(handler, dict) and MARKER in str(handler.get("command", ""))
-        ]
-        already_present = bool(existing_handlers)
-        if already_present:
-            for handler in existing_handlers:
-                handler["command"] = command
-                handler["timeout"] = 10
-            continue
+        groups = _without_turnbrief(groups)
         group: dict[str, Any] = {"hooks": [{"type": "command", "command": command, "timeout": 10}]}
         if event == "SessionStart":
             group["matcher"] = "startup|resume|clear|compact" if source == "codex" else "*"
         groups.append(group)
+        hooks[event] = groups
     _write(path, config)
 
 
@@ -82,20 +117,7 @@ def uninstall_hooks(source: str, path: Path) -> None:
         groups = hooks.get(event)
         if not isinstance(groups, list):
             continue
-        kept_groups: list[Any] = []
-        for group in groups:
-            if not isinstance(group, dict) or not isinstance(group.get("hooks"), list):
-                kept_groups.append(group)
-                continue
-            kept_handlers = [
-                handler
-                for handler in group["hooks"]
-                if not (isinstance(handler, dict) and MARKER in str(handler.get("command", "")))
-            ]
-            if kept_handlers:
-                kept_group = dict(group)
-                kept_group["hooks"] = kept_handlers
-                kept_groups.append(kept_group)
+        kept_groups = _without_turnbrief(groups)
         if kept_groups:
             hooks[event] = kept_groups
         else:

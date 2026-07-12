@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -7,50 +8,9 @@ from pathlib import Path
 from platformdirs import user_config_path, user_data_path
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
-LEGACY_DEFAULT_REPORT_PROMPT = """Create a concise, self-contained HTML briefing for a human following this coding-agent session.
-Lead with a BLUF/TL;DR, then cover task intent, session-so-far state, latest-turn work and rationale,
-captured evidence, validation, risks or uncertainty, blockers, and likely next actions. Prefer a useful
-diagram, timeline, table, or focused code excerpt when it makes the work easier to understand. Clearly
-distinguish agent claims from captured evidence and live observations. State that Turnbrief is a
-best-effort briefing, not an audit trail. Return only a complete HTML document."""
-
-PREVIOUS_DEFAULT_REPORT_PROMPT = """Create a concise, self-contained HTML briefing whose purpose is to help a human quickly and accurately understand what the coding agent has done so far in this session, with special emphasis on the latest turn. Condense the work into a clear explanation for the human; do not produce a transcript or a code dump.
-
-Start with a BLUF/TL;DR. Lean heavily on visual communication: diagrams, flowcharts, timelines, progress trackers, comparison tables, checklists, and structured to-do lists. Prefer visuals and compact, clearly labeled sections over long prose. Use focused code excerpts only when they materially improve understanding.
-
-If an original plan appears in the captured context, include a prominent Plan Progress section. Summarize the plan, map completed work to it, show what remains, and call out deviations, reordered steps, or scope changes together with their reason and effect. If no original plan was captured, do not invent one; say that no original plan was available.
-
-Explain the session so far, then focus on what changed in the latest turn and why. Include captured evidence and validation, concrete risks or uncertainty, blockers, and the most likely next actions. Clearly distinguish agent claims from captured evidence and live observations. State that Turnbrief is a best-effort briefing, not an audit trail. Return only a complete static HTML document."""
-
-V013_DEFAULT_REPORT_PROMPT = """Create a concise, self-contained HTML briefing that helps a human quickly and accurately understand the coding-agent session, especially the latest turn. Synthesize the work; do not reproduce a transcript, dump code, or merely restyle the agent's final response.
-
-First determine the session shape from the captured history. If it is a single-turn session, say so and do not imply a longer workflow. Make the latest turn the visual and narrative center of the page; use earlier turns only to explain intent, progress, decisions, or change over time.
-
-Lead with a plain-language BLUF/TL;DR and outcome. Then show: session or plan progress; what the latest turn actually did and why; the most important results; validation and evidence; risks, blockers, and uncertainty; and a prioritized next-action checklist. Use short labels that answer human questions such as "Where are we?", "What just changed?", and "What still needs attention?"
-
-Lean heavily on meaningful visual communication: a compact timeline for sequence, a progress tracker for plan state, a flow diagram for causality, a comparison table for alternatives, and checklists for completed or remaining work. Choose only visuals that encode real information. Avoid decorative dashboards, arbitrary metric cards, giant tables, repeated summaries, and cards within cards. Put the most consequential item first and move supporting detail into compact sections or disclosure blocks.
-
-If an original plan appears in the captured context, include a prominent Plan Progress section. Summarize the plan, map completed work to it, show what remains, and call out deviations, reordered steps, or scope changes with their reason and effect. If no plan was captured, do not invent one; state that clearly and use a simple session-status summary instead.
-
-Be exact about validation. Distinguish files or tests the source agent read or inspected from checks it actually executed and passed. Never use "tested", "verified", or "validated" when the evidence only shows static inspection. Clearly separate agent claims, captured evidence, live observations, and Turnbrief inference. State that Turnbrief is a best-effort briefing, not an audit trail. Return only a complete static HTML document."""
-
-V014_DEFAULT_REPORT_PROMPT = """Create a concise, self-contained HTML briefing that helps a human understand the coding-agent session, especially the latest turn. Synthesize the work; do not reproduce a transcript, dump code, or merely restyle the agent's final response.
-
-First determine the session shape. If it is a single-turn session, say so only when that fact helps; do not add a header metadata line such as "current session", "review only", branch state, or repository lifecycle. Make the latest turn the narrative center and use earlier turns only to explain intent, decisions, progress, or change.
-
-Lead with a plain-language bottom line and outcome. Then cover what the latest turn actually did and why, the most important results, plan progress when a plan exists, validation, concrete uncertainty or blockers, and prioritized next actions. Put consequential information first.
-
-Use meaningful visual communication when it improves understanding: a compact timeline for sequence, a plan tracker for progress, a flow for causality, a comparison for alternatives, or a checklist for completed and remaining work. Do not use metric cards, finding counters, decorative dashboards, repeated summaries, giant tables, or cards within cards.
-
-If an original plan appears, include Plan Progress: summarize it, map completed work to it, show what remains, and call out deviations or scope changes with their reason and effect. If no plan was captured, do not invent one and do not spend a full section explaining its absence unless that materially affects the reader.
-
-Be exact about validation. Distinguish files or tests read or inspected from checks actually executed and passed. Never use "tested", "verified", or "validated" for static inspection. If the task was review-only, say the review completed; do not say no fixes were captured when remediation was not part of the task.
-
-Avoid grey attribution captions and incidental evidence commentary in the reading flow. Clearly distinguish claims, evidence, observations, and inference through precise wording. Consolidate necessary provenance, repository-state caveats, and limitations into one small disclosure near the bottom. State once that Turnbrief is a best-effort briefing, not an audit trail. Return only a complete static HTML document."""
-
 DEFAULT_REPORT_PROMPT = """Create a concise, self-contained HTML briefing that helps a human understand the coding-agent session, especially the latest turn. Synthesize the work; do not reproduce a transcript, dump code, or merely restyle the agent's final response.
 
-Make the latest turn the narrative center and use earlier turns only to explain intent, decisions, progress, or change. Do not add a metadata strip for session shape, branch, commit baseline, or working-tree state unless one of those facts materially changes the conclusion.
+Make the latest turn the narrative center and use earlier turns only to explain intent, decisions, progress, or change. Immediately above the title, add one small quiet line in the form "Repository · <repository name>", using the exact repository_name from captured Git evidence. Do not add any other metadata strip for session shape, branch, commit baseline, or working-tree state unless one of those facts materially changes the conclusion.
 
 Lead with a plain-language bottom line. Then cover what the latest turn actually did and why, the most important results, plan progress when a real plan exists, validation, concrete uncertainty or blockers, and prioritized next actions. Put consequential information first.
 
@@ -62,14 +22,16 @@ If an original plan appears, include Plan Progress: summarize it, map completed 
 
 Be exact about validation. Distinguish files or tests read from checks actually executed and passed. Never use "tested", "verified", or "validated" for static inspection. If the task was review-only, say the review completed; do not say no fixes were captured when remediation was not part of the task.
 
-Avoid grey attribution captions and incidental evidence commentary in the reading flow. Consolidate necessary provenance, repository-state caveats, and limitations into one small disclosure near the bottom. State once that Turnbrief is a best-effort briefing, not an audit trail. Return only a complete static HTML document."""
+Avoid grey attribution captions and incidental evidence commentary in the reading flow. Do not add a standalone report-basis or limitations section, and do not add an audit-trail disclaimer. Return only a complete static HTML document."""
 
-LEGACY_DEFAULT_REPORT_PROMPTS = (
-    LEGACY_DEFAULT_REPORT_PROMPT,
-    PREVIOUS_DEFAULT_REPORT_PROMPT,
-    V013_DEFAULT_REPORT_PROMPT,
-    V014_DEFAULT_REPORT_PROMPT,
-)
+BUILTIN_PROMPT_FINGERPRINTS = {
+    "fb1953a3e22b76224e09aa5669326c99bbc3924a98d34b483b5dbd14d813bd5f",
+    "cfeb885d5b7e9a1a1dfc609e5d1de88aa640128a729887eeffa31ae6b8e83d42",
+    "5f1a89638b19b91d512e726c460a73a0b66fc6d21fdadc483b375b3e81279269",
+    "44ca642442e18f57f17b7abd5e80fdd510a280ed5e245832363e6908530b06d3",
+    "92a50d2ede1985d44121c6027df730c2cd69ba7c696df89f2acae4105d094dd6",
+    "0d2594c8632a1b10c9834c9fb9ee866303dd3744fd914d8c7a57f54113a6bcfc",
+}
 
 
 class Profile(BaseModel):
@@ -77,12 +39,16 @@ class Profile(BaseModel):
 
     reviewer: str = "claude"
     model: str = "opus"
-    prompt: str = DEFAULT_REPORT_PROMPT
+    prompt: str | None = Field(default=None, min_length=1)
     timeout_seconds: int = Field(default=1800, ge=30, le=7200)
     retry_count: int = Field(default=2, ge=0, le=5)
     max_patch_bytes: int = Field(default=200_000, ge=10_000, le=2_000_000)
     max_context_bytes: int = Field(default=500_000, ge=20_000, le=4_000_000)
     open_debounce_seconds: float = Field(default=5.0, ge=0, le=60)
+
+    @property
+    def report_prompt(self) -> str:
+        return self.prompt or DEFAULT_REPORT_PROMPT
 
 
 class UserConfig(BaseModel):
@@ -139,8 +105,9 @@ def load_config(paths: Paths) -> UserConfig:
         raise ValueError(f"Invalid Turnbrief config at {paths.config_file}: {exc}") from exc
     migrated = False
     for name, profile in config.profiles.items():
-        if profile.prompt in LEGACY_DEFAULT_REPORT_PROMPTS:
-            config.profiles[name] = profile.model_copy(update={"prompt": DEFAULT_REPORT_PROMPT})
+        fingerprint = hashlib.sha256((profile.prompt or "").encode()).hexdigest()
+        if profile.prompt and fingerprint in BUILTIN_PROMPT_FINGERPRINTS:
+            config.profiles[name] = profile.model_copy(update={"prompt": None})
             migrated = True
     if migrated:
         save_config(paths, config)

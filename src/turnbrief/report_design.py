@@ -1,6 +1,7 @@
 REPORT_DESIGN_CONTRACT = """REPORT DESIGN CONTRACT (trusted):
-- Write a specific title and one useful dark-text context sentence. Do not add a kicker or header metadata
-  line. Turnbrief adds the table of contents; do not create navigation or a sidebar.
+- Start the header with one small quiet <p class="tb-repo">Repository · [repository name from captured
+  context]</p>, then write a specific title and one useful dark-text context sentence. Do not add any other
+  kicker or header metadata. Turnbrief adds the table of contents; do not create navigation or a sidebar.
 - Treat the report as an editorial explainer, not a dashboard. Use one reading column, strong headings,
   generous whitespace, and at most one elevated surface for the bottom line. Never nest cards.
 - Cards are reserved for genuine diagram nodes or side-by-side comparison units. Keep findings, evidence,
@@ -8,8 +9,8 @@ REPORT_DESIGN_CONTRACT = """REPORT DESIGN CONTRACT (trusted):
 - Do not use metric cards, finding counters, or an "at a glance" dashboard. Rank consequential results
   directly in prose, a short list, or a compact table.
 - Do not scatter grey attribution captions, evidence disclaimers, repository-state notes, or audit caveats
-  through the report. Put necessary provenance and limitations in one <details class="tb-provenance">
-  disclosure near the bottom. Omit incidental Git lifecycle state unless it changes the conclusion.
+  through the report. Do not add a standalone report-basis or limitations section or an audit-trail
+  disclaimer. Omit incidental Git lifecycle state unless it changes the conclusion.
 - If the source task was review-only, describe the review as completed. Do not say "no fixes were captured"
   when remediation was not part of the task; instead separate findings from suggested next actions.
 - Use one meaningful visual only when evidence supports it: timeline, flow, plan tracker, before/after
@@ -21,7 +22,7 @@ REPORT_DESIGN_CONTRACT = """REPORT DESIGN CONTRACT (trusted):
   use <details> for supporting depth that interrupts the story.
 - Use these house classes when relevant: tb-header, tb-lede, tb-summary, tb-summary-label, tb-plan,
   tb-plan-stage, tb-plan-state, tb-flow, tb-flow-node, tb-compare, tb-compare-unit, tb-bars, tb-bar-row,
-  tb-bar-track, tb-bar-fill, tb-checklist, tb-badge, tb-evidence, tb-next, and tb-provenance. Add CSS only
+  tb-bar-track, tb-bar-fill, tb-checklist, tb-badge, tb-evidence, tb-next, and tb-repo. Add CSS only
   for report-specific diagrams; Turnbrief owns the page shell and navigation.
 - Produce accessible semantic HTML with a logical heading order and no external assets."""
 
@@ -33,6 +34,7 @@ never copy placeholder claims. Turnbrief adds the table of contents from <h2> he
 <head><title>Specific latest-turn title</title></head>
 <body><main>
   <header class="tb-header">
+    <p class="tb-repo">Repository · [repository name from captured context]</p>
     <h1>Human-readable outcome that uses the available width</h1>
     <p class="tb-lede">One useful sentence that orients the reader without audit metadata.</p>
   </header>
@@ -84,10 +86,5 @@ never copy placeholder claims. Turnbrief adds the table of contents from <h2> he
     <ol><li>Prioritized concrete next step</li></ol>
   </section>
 
-  <details class="tb-provenance">
-    <summary>Report basis and limitations</summary>
-    <p>Compact attribution, uncertainty, and evidence limits.</p>
-  </details>
-  <footer>Turnbrief is a best-effort briefing, not an audit trail.</footer>
 </main></body>
 </html>"""

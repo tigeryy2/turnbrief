@@ -13,11 +13,17 @@ from pathlib import Path
 
 from turnbrief import __version__
 from turnbrief.config import Paths, Profile, load_config, save_config
-from turnbrief.hook import run_hook
-from turnbrief.installer import default_hook_path, install_hooks, uninstall_hooks
+from turnbrief.hook import recent_hook_errors, run_hook
+from turnbrief.installer import (
+    default_hook_path,
+    has_turnbrief_hooks,
+    install_hooks,
+    uninstall_hooks,
+)
 from turnbrief.project import canonical_project
+from turnbrief.publication import delete_reports, open_candidate
 from turnbrief.store import Store
-from turnbrief.worker import dispatch, open_candidate, run_job
+from turnbrief.worker import dispatch, run_job
 
 
 def _runtime() -> tuple[Paths, Store]:
@@ -142,9 +148,13 @@ def command_projects(_: argparse.Namespace) -> int:
 
 
 def command_status(args: argparse.Namespace) -> int:
-    _, store = _runtime()
-    dispatch()
-    value = {"projects": store.projects(), "jobs": store.job_statuses()}
+    runtime_paths, store = _runtime()
+    dispatch(runtime_paths)
+    value = {
+        "projects": store.projects(),
+        "jobs": store.job_statuses(),
+        "hook_errors": recent_hook_errors(runtime_paths),
+    }
     if args.json:
         print(json.dumps(value, indent=2))
     else:
@@ -157,6 +167,8 @@ def command_status(args: argparse.Namespace) -> int:
         )
         for job in value["jobs"][:10]:
             print(f"  {job['id']}: {job['status']} {job['source']} turn {job['sequence']}")
+        if value["hook_errors"]:
+            print(f"Hook errors: {len(value['hook_errors'])} recent")
     return 0
 
 
@@ -220,7 +232,7 @@ def command_export(args: argparse.Namespace) -> int:
 
 
 def command_delete(args: argparse.Namespace) -> int:
-    _, store = _runtime()
+    runtime_paths, store = _runtime()
     project_id = None
     if args.kind != "project":
         _, identity = canonical_project(Path.cwd())
@@ -233,15 +245,14 @@ def command_delete(args: argparse.Namespace) -> int:
         if answer.lower() != "y":
             print("Cancelled")
             return 1
-    paths = store.delete_target(args.kind, args.identifier, project_id)
-    for value in paths:
-        Path(value).unlink(missing_ok=True)
-    print(f"Deleted {args.kind} metadata and {len(paths)} report(s)")
+    deleted = delete_reports(store, runtime_paths, args.kind, args.identifier, project_id)
+    print(f"Deleted {args.kind} metadata and {deleted} report(s)")
     return 0
 
 
 def command_doctor(_: argparse.Namespace) -> int:
     paths, store = _runtime()
+    dispatch(paths)
     config = load_config(paths)
     issues = 0
     print(f"Turnbrief {__version__} on {platform.platform()}")
@@ -255,10 +266,15 @@ def command_doctor(_: argparse.Namespace) -> int:
         print(f"{backend}: {executable or 'not installed'} ({state})")
     for source in ("codex", "claude"):
         hook_path = default_hook_path(source)
-        marker = hook_path.exists() and "turnbrief hook" in hook_path.read_text()
+        marker = has_turnbrief_hooks(hook_path)
         print(f"{source} hooks: {'installed' if marker else 'not installed'} ({hook_path})")
     print(f"database: {paths.database} ({len(store.job_statuses())} jobs)")
     print(f"profiles: {', '.join(config.profiles)}")
+    errors = recent_hook_errors(paths)
+    if errors:
+        print(f"recent hook errors: {len(errors)}")
+        for error in errors[-3:]:
+            print(f"  {error.get('source', 'unknown')}: {error.get('error', 'unknown error')}")
     return 1 if issues else 0
 
 
@@ -372,7 +388,8 @@ def build_parser() -> argparse.ArgumentParser:
     dispatcher.set_defaults(handler=lambda args: (dispatch(delay=args.delay), 0)[1])
     worker = subparsers.add_parser("_worker", help=argparse.SUPPRESS)
     worker.add_argument("job", type=int)
-    worker.set_defaults(handler=lambda args: (run_job(args.job), 0)[1])
+    worker.add_argument("token")
+    worker.set_defaults(handler=lambda args: (run_job(args.job, token=args.token), 0)[1])
     candidate = subparsers.add_parser("_open_candidate", help=argparse.SUPPRESS)
     candidate.add_argument("path", type=Path)
     candidate.add_argument("token")

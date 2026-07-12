@@ -38,3 +38,17 @@ def test_git_evidence_excludes_sensitive_files_and_untracked_contents(tmp_path: 
     assert "notes.txt" in evidence["untracked_filenames"]
     assert "untracked secret body" not in str(evidence)
     assert "safe.txt" in evidence["tracked_changed_paths"]
+    assert evidence["repository_name"] == tmp_path.name
+
+
+def test_non_git_evidence_still_names_the_project(tmp_path: Path) -> None:
+    project = tmp_path / "plain-project"
+    project.mkdir()
+
+    evidence, _ = capture_git_evidence(project, 100_000)
+
+    assert evidence == {
+        "git": False,
+        "repository_name": "plain-project",
+        "observation": "Project is not a Git worktree.",
+    }

@@ -1,6 +1,6 @@
 [project]
 name = "turnbrief"
-version = "0.1.6"
+version = "0.1.7"
 description = "Human-readable HTML briefings for Codex and Claude Code turns"
 readme = "README.md"
 requires-python = ">=3.12"

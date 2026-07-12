@@ -41,7 +41,7 @@ def test_job_publishes_sanitized_immutable_and_latest_reports(tmp_path: Path, mo
             "<p>sk-proj-abcdefghijklmnopqrstuvwxyz123456</p></body></html>"
         ),
     )
-    monkeypatch.setattr("turnbrief.worker._schedule_open", lambda *_: None)
+    monkeypatch.setattr("turnbrief.publication._schedule_open_locked", lambda *_: None)
 
     run_job(result.job_id, paths)
 
@@ -53,5 +53,43 @@ def test_job_publishes_sanitized_immutable_and_latest_reports(tmp_path: Path, mo
     assert latest.exists()
     assert "<script" not in immutable.read_text()
     assert "sk-proj" not in immutable.read_text()
+    assert "Repository · project" in immutable.read_text()
     assert "Content-Security-Policy" in latest.read_text()
     assert "turn-00001.html" in (immutable.parent / "index.html").read_text()
+
+
+def test_dispatch_claims_each_pending_job_once(tmp_path: Path, monkeypatch) -> None:
+    from turnbrief.worker import dispatch
+
+    project = tmp_path / "project"
+    project.mkdir()
+    paths = Paths(data_dir=tmp_path / "data", config_dir=tmp_path / "config")
+    paths.ensure()
+    save_config(paths, UserConfig())
+    store = Store(paths.database)
+    store.initialize()
+    project_id = store.enable_project(str(project), str(project), "default")
+    for sequence in range(3):
+        store.record_event(
+            project_id,
+            HookEvent(
+                source="codex",
+                event="Stop",
+                source_session_id="session-1",
+                source_turn_id=f"turn-{sequence}",
+                cwd=str(project),
+                permission_mode="default",
+                assistant_message="done",
+                raw={},
+            ),
+        )
+    launches = []
+    monkeypatch.setattr(
+        "turnbrief.worker.subprocess.Popen", lambda command, **_: launches.append(command)
+    )
+
+    dispatch(paths)
+    dispatch(paths)
+
+    assert len(launches) == 3
+    assert len({command[-1] for command in launches}) == 3

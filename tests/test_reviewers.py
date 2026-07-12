@@ -73,7 +73,7 @@ def test_context_limit_caps_complete_reviewer_prompt() -> None:
 
 
 def test_prompt_always_includes_report_design_contract() -> None:
-    prompt = build_prompt(Profile(), ProjectNotes(), [], {})
+    prompt = build_prompt(Profile(), ProjectNotes(), [], {"repository_name": "turnbrief"})
 
     assert REPORT_DESIGN_CONTRACT in prompt
     assert "specific title" in prompt
@@ -81,7 +81,11 @@ def test_prompt_always_includes_report_design_contract() -> None:
     assert "tb-summary" in prompt
     assert REPORT_HTML_TEMPLATE in prompt
     assert "Turnbrief adds the table of contents" in prompt
-    assert "tb-provenance" in prompt
+    assert "tb-repo" in prompt
+    assert "Repository · [repository name from captured context]" in REPORT_HTML_TEMPLATE
+    assert '"repository_name":"turnbrief"' in prompt
+    assert "Report basis and limitations" not in prompt
+    assert "best-effort briefing, not an audit trail" not in prompt
     assert "Do not create Session Progress" in prompt
     assert "tb-kicker" not in REPORT_HTML_TEMPLATE
     assert "tb-timeline" not in REPORT_HTML_TEMPLATE

@@ -25,22 +25,36 @@ PATTERNS = [
     re.compile(r"-----BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY-----[\s\S]*?-----END [^-]+-----"),
 ]
 KEY_VALUE = re.compile(
-    r"(?i)\b(password|passwd|secret|token|api[_-]?key|client[_-]?secret)"
-    r"\s*[:=]\s*(['\"]?)[^\s,'\";]{8,}\2"
+    r"(?i)\b(?P<key>password|passwd|secret|token|api[_-]?key|client[_-]?secret)"
+    r"\s*[:=]\s*(?:(?P<quote>['\"])(?P<quoted>[^'\"\n]{8,})(?P=quote)|"
+    r"(?P<plain>[^\s,'\";]{8,}))"
 )
 CREDENTIAL_URI = re.compile(r"\b[a-z][a-z0-9+.-]*://[^/\s:@]+:[^@\s/]+@", re.I)
+TEXT_TOKEN = re.compile(r"\S+")
 
 
 def redact_text(value: str, counts: Counter[str] | None = None) -> str:
     counter = counts if counts is not None else Counter()
-    redacted, found = KEY_VALUE.subn(lambda match: f"{match.group(1)}=[REDACTED:CREDENTIAL]", value)
+    redacted, found = KEY_VALUE.subn(
+        lambda match: f"{match.group('key')}=[REDACTED:CREDENTIAL]", value
+    )
     counter["credential"] += found
     redacted, found = CREDENTIAL_URI.subn("[REDACTED:CREDENTIAL_URI]", redacted)
     counter["credential"] += found
     for pattern in PATTERNS:
         redacted, found = pattern.subn("[REDACTED:CREDENTIAL]", redacted)
         counter["credential"] += found
+    redacted = TEXT_TOKEN.sub(lambda match: _redact_path_token(match.group(), counter), redacted)
     return redacted
+
+
+def _redact_path_token(token: str, counts: Counter[str]) -> str:
+    candidate = token.strip("()[]{}<>,;:'\"")
+    if not candidate or not is_sensitive_path(candidate):
+        return token
+    counts["sensitive_path"] += 1
+    start = token.find(candidate)
+    return token[:start] + "[REDACTED:SENSITIVE_PATH]" + token[start + len(candidate) :]
 
 
 def redact_payload(value: Any) -> tuple[Any, dict[str, int]]:

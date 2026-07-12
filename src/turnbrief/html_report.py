@@ -3,6 +3,7 @@ from __future__ import annotations
 import html
 import os
 import re
+import uuid
 from pathlib import Path
 
 import nh3
@@ -60,6 +61,7 @@ section { margin-top: 44px; }
 article { margin-top: 24px; }
 hr { margin: 36px 0; border: 0; border-top: 1px solid var(--tb-line); }
 .tb-kicker { margin: 0 0 8px; color: var(--tb-accent); font-size: 0.76rem; font-weight: 750; letter-spacing: 0.09em; text-transform: uppercase; }
+.tb-repo { margin: 0 0 8px; color: var(--tb-muted); font-size: 0.74rem; font-weight: 700; letter-spacing: 0.04em; line-height: 1.4; }
 .tb-meta { display: flex; flex-wrap: wrap; gap: 8px 18px; color: var(--tb-ink); font-size: 0.86rem; font-variant-numeric: tabular-nums; }
 .tb-summary { margin: 28px 0 40px; padding: 20px 22px; border-left: 3px solid var(--tb-accent); border-radius: 3px 10px 10px 3px; background: #f7f9ff; box-shadow: 0 0 0 1px rgba(49, 87, 213, 0.12); }
 .tb-summary h2 { margin-top: 0; }
@@ -122,9 +124,6 @@ details { margin: 20px 0; padding: 14px 0; border-block: 1px solid var(--tb-line
 summary { cursor: pointer; font-weight: 700; }
 img, svg { max-width: 100%; height: auto; }
 footer { margin-top: 48px; padding-top: 18px; border-top: 1px solid var(--tb-line); color: var(--tb-muted); font-size: 0.78rem; }
-.tb-provenance { margin-top: 48px; color: var(--tb-muted); font-size: 0.84rem; }
-.tb-provenance summary { color: #475467; }
-.tb-provenance .muted, .tb-provenance .note, footer .muted, footer .note { color: var(--tb-muted); }
 @media (max-width: 900px) {
   .tb-page { display: block; }
   .tb-sidebar { position: sticky; z-index: 10; top: 0; width: 100%; height: auto; padding: 10px 16px; border-right: 0; border-bottom: 1px solid var(--tb-line); }
@@ -324,7 +323,31 @@ def _add_table_of_contents(document: str) -> str:
     )
 
 
-def sanitize_report(value: str, max_bytes: int = 2_000_000) -> str:
+def _set_repository_name(document: str, repository_name: str) -> str:
+    document = re.sub(
+        r"<p\b(?=[^>]*\bclass=(?:\"[^\"]*\btb-repo\b[^\"]*\"|'[^']*\btb-repo\b[^']*'))"
+        r"[^>]*>[\s\S]*?</p\s*>",
+        "",
+        document,
+        flags=re.I,
+    )
+    label = f'<p class="tb-repo">Repository · {html.escape(repository_name.strip())}</p>'
+    if re.search(r"<h1(?:\s[^>]*)?>", document, flags=re.I):
+        return re.sub(
+            r"(<h1(?:\s[^>]*)?>)",
+            lambda match: f"{label}{match.group(1)}",
+            document,
+            count=1,
+            flags=re.I,
+        )
+    return f"{label}{document}"
+
+
+def sanitize_report(
+    value: str,
+    max_bytes: int = 2_000_000,
+    repository_name: str | None = None,
+) -> str:
     if len(value.encode("utf-8")) > max_bytes:
         raise ValueError(f"Reviewer HTML exceeds {max_bytes} bytes")
     document = _extract_document(value)
@@ -349,6 +372,8 @@ def sanitize_report(value: str, max_bytes: int = 2_000_000) -> str:
         cleaned,
         flags=re.I,
     )
+    if repository_name and repository_name.strip():
+        cleaned = _set_repository_name(cleaned, repository_name)
     cleaned = re.sub(
         r"<table(\s[^>]*)?>",
         lambda match: (
@@ -387,10 +412,13 @@ def diagnostic_report(title: str, message: str) -> str:
 
 def atomic_write(path: Path, content: str) -> None:
     path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
-    temporary = path.with_suffix(path.suffix + ".tmp")
-    temporary.write_text(content)
-    os.chmod(temporary, 0o600)
-    temporary.replace(path)
+    temporary = path.with_name(f".{path.name}.{uuid.uuid4().hex}.tmp")
+    try:
+        temporary.write_text(content)
+        os.chmod(temporary, 0o600)
+        temporary.replace(path)
+    finally:
+        temporary.unlink(missing_ok=True)
 
 
 def write_index(directory: Path, entries: list[tuple[int, str, str]]) -> Path:

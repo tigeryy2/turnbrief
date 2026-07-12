@@ -16,6 +16,7 @@ def test_house_styles_keep_prose_flat_and_timeline_simple() -> None:
     assert ".tb-compare-unit" in REPORT_BASE_CSS
     assert ".tb-bar-track" in REPORT_BASE_CSS
     assert "tb-toc-label" not in REPORT_BASE_CSS
+    assert ".tb-repo {" in REPORT_BASE_CSS
 
 
 def test_sanitizer_removes_active_and_external_content() -> None:
@@ -75,6 +76,21 @@ def test_sanitizer_builds_one_canonical_styled_document_shell() -> None:
     assert ".custom { color: rebeccapurple; }" in head
     assert head.index(".custom { color: rebeccapurple; }") < head.index(REPORT_BASE_CSS)
     assert "<style>" not in body
+
+
+def test_renderer_sets_repository_line_above_the_report_title() -> None:
+    clean = sanitize_report(
+        """<html><body><main><header class="tb-header">
+        <p class="tb-repo">Repository · incorrect-name</p>
+        <h1>A meaningful report title</h1>
+        </header></main></body></html>""",
+        repository_name="turnbrief",
+    )
+
+    assert clean.index('class="tb-repo"') < clean.index("<h1>")
+    assert "Repository · turnbrief" in clean
+    assert "incorrect-name" not in clean
+    assert clean.count('class="tb-repo"') == 1
 
 
 def test_malformed_style_close_cannot_escape_into_document_head() -> None:

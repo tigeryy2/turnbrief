@@ -10,6 +10,7 @@ CREATE TABLE IF NOT EXISTS projects (
     enabled INTEGER NOT NULL DEFAULT 1,
     latest_path TEXT,
     published_sequence INTEGER NOT NULL DEFAULT 0,
+    next_publication_sequence INTEGER NOT NULL DEFAULT 0,
     created_at TEXT NOT NULL,
     updated_at TEXT NOT NULL
 );
@@ -64,9 +65,11 @@ CREATE TABLE IF NOT EXISTS jobs (
     id INTEGER PRIMARY KEY,
     turn_id INTEGER NOT NULL UNIQUE REFERENCES turns(id) ON DELETE CASCADE,
     status TEXT NOT NULL DEFAULT 'pending',
+    publication_sequence INTEGER NOT NULL DEFAULT 0,
     attempt_count INTEGER NOT NULL DEFAULT 0,
     available_at TEXT NOT NULL,
     lease_until TEXT,
+    lease_token TEXT,
     report_path TEXT,
     error TEXT,
     created_at TEXT NOT NULL,

@@ -36,3 +36,23 @@ def test_redacts_common_tokens_and_assignments_in_free_text() -> None:
     assert "correct-horse" not in redacted["patch"]
     assert "database-password" not in redacted["patch"]
     assert counts["credential"] == 6
+
+
+def test_redacts_sensitive_paths_and_quoted_secrets_in_every_string() -> None:
+    payload = {
+        "prompt": (
+            "Read /Users/alice/.ssh/id_rsa and .env.production, then set "
+            'password="correct horse battery staple".'
+        ),
+        "examples": ["Inspect /work/.aws/credentials before continuing."],
+    }
+
+    result, counts = redact_payload(payload)
+
+    rendered = str(result)
+    assert ".ssh" not in rendered
+    assert ".env.production" not in rendered
+    assert ".aws" not in rendered
+    assert "correct horse" not in rendered
+    assert counts["sensitive_path"] == 3
+    assert counts["credential"] == 1
